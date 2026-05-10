@@ -1,0 +1,126 @@
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-db
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-db
+  template:
+    metadata:
+      labels:
+        app: postgres-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:14
+          env:
+            - name: POSTGRES_USER
+              value: admin
+            - name: POSTGRES_PASSWORD
+              value: password
+            - name: POSTGRES_DB
+              value: inventorydb
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: postgres-storage
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: postgres-storage
+          persistentVolumeClaim:
+            claimName: postgres-pvc
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-db
+spec:
+  selector:
+    app: postgres-db
+  ports:
+    - port: 5432
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: inventory-service
+  template:
+    metadata:
+      labels:
+        app: inventory-service
+    spec:
+      containers:
+        - name: inventory-service
+          image: inventory-svc:latest
+          imagePullPolicy: Never 
+          env:
+            - name: DATABASE_URL
+              value: "postgresql://admin:password@postgres-db:5432/inventorydb"
+          ports:
+            - containerPort: 8000
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-service
+spec:
+  selector:
+    app: inventory-service
+  ports:
+    - port: 8000
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: object-detection-service
+spec:
+  replicas: 2 
+  selector:
+    matchLabels:
+      app: object-detection-service
+  template:
+    metadata:
+      labels:
+        app: object-detection-service
+    spec:
+      containers:
+        - name: object-detection-service
+          image: object-detection-svc:latest
+          imagePullPolicy: Never
+          env:
+            - name: INVENTORY_SERVICE_URL
+              value: "http://inventory-service:8000/inventory/update"
+          ports:
+            - containerPort: 8000
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: object-detection-service
+spec:
+  type: NodePort
+  selector:
+    app: object-detection-service
+  ports:
+    - port: 8000
+      targetPort: 8000
+      nodePort: 30001
